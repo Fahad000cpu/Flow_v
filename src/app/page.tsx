@@ -2,9 +2,6 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
 import { ProductCard } from "@/components/product-card";
 import { AdCard } from "@/components/ad-card";
 import { db } from "@/lib/firebase";
@@ -13,12 +10,12 @@ import { collection, onSnapshot, doc, updateDoc, deleteDoc, addDoc } from "fireb
 import { useAuth } from "@/context/auth-context";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from "@/components/ui/dialog";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { Edit, Trash2, PlusCircle, Search, Loader2 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Label } from "@/components/ui/label";
 
 
 // Mock function to get ads. In a real app, this would come from an ad service.
@@ -45,19 +42,6 @@ async function getAds(): Promise<Ad[]> {
   ];
 }
 
-const productFormSchema = z.object({
-  id: z.string().optional(),
-  name: z.string().min(3, "Name must be at least 3 characters."),
-  price: z.coerce.number().positive("Price must be a positive number."),
-  description: z.string().min(10, "Description must be at least 10 characters."),
-  imageUrl: z.string().url("Please enter a valid image URL."),
-  dataAiHint: z.string().optional(),
-  buyUrl: z.string().url("Please enter a valid URL.").optional().or(z.literal('')),
-});
-
-type ProductFormValues = z.infer<typeof productFormSchema>;
-
-
 export default function Home() {
   const [products, setProducts] = useState<Product[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
@@ -66,12 +50,17 @@ export default function Home() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  
+  // State for the form fields
+  const [productName, setProductName] = useState('');
+  const [productPrice, setProductPrice] = useState<number | string>('');
+  const [productDescription, setProductDescription] = useState('');
+  const [productImageUrl, setProductImageUrl] = useState('');
+  const [productDataAiHint, setProductDataAiHint] = useState('');
+  const [productBuyUrl, setProductBuyUrl] = useState('');
+
   const { user, isAdmin } = useAuth();
   const { toast } = useToast();
-  
-  const productForm = useForm<ProductFormValues>({
-    resolver: zodResolver(productFormSchema),
-  });
   
   useEffect(() => {
     setLoading(true);
@@ -82,7 +71,6 @@ export default function Home() {
         setLoading(false);
     }, (error) => {
         console.error("Firestore snapshot error:", error);
-        // This might happen if rules deny access. We still want to stop loading.
         setLoading(false);
     });
 
@@ -93,20 +81,23 @@ export default function Home() {
 
   const handleEdit = (product: Product) => {
     setEditingProduct(product);
-    productForm.reset(product);
+    setProductName(product.name);
+    setProductPrice(product.price);
+    setProductDescription(product.description);
+    setProductImageUrl(product.imageUrl);
+    setProductDataAiHint(product.dataAiHint || '');
+    setProductBuyUrl(product.buyUrl || '');
     setIsDialogOpen(true);
   };
 
   const handleAddNew = () => {
     setEditingProduct(null);
-    productForm.reset({
-        name: "",
-        price: 0,
-        description: "",
-        imageUrl: "https://placehold.co/600x600.png",
-        dataAiHint: "",
-        buyUrl: "",
-    });
+    setProductName('');
+    setProductPrice('');
+    setProductDescription('');
+    setProductImageUrl('https://placehold.co/600x600.png');
+    setProductDataAiHint('');
+    setProductBuyUrl('');
     setIsDialogOpen(true);
   };
 
@@ -131,18 +122,27 @@ export default function Home() {
     }
   }
 
-  async function onProductSubmit(data: ProductFormValues) {
+  async function onProductSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
     setIsSubmitting(true);
+    
+    const productData = {
+        name: productName,
+        price: Number(productPrice),
+        description: productDescription,
+        imageUrl: productImageUrl,
+        dataAiHint: productDataAiHint,
+        buyUrl: productBuyUrl
+    };
+    
     try {
       if (editingProduct) {
         const productRef = doc(db, "products", editingProduct.id);
-        const { id, ...updateData } = data;
-        await updateDoc(productRef, updateData);
+        await updateDoc(productRef, productData);
         toast({ title: "Product Updated", description: "The product details have been saved." });
       } else {
-        const { id, ...createData } = data;
         await addDoc(collection(db, "products"), {
-            ...createData,
+            ...productData,
             likes: 0,
             comments: 0,
             tags: [],
@@ -253,86 +253,31 @@ export default function Home() {
         <DialogHeader>
             <DialogTitle>{editingProduct ? "Edit Product" : "Add New Product"}</DialogTitle>
         </DialogHeader>
-        <Form {...productForm}>
-            <form onSubmit={productForm.handleSubmit(onProductSubmit)} className="space-y-4">
-            <FormField
-                control={productForm.control}
-                name="name"
-                render={({ field }) => (
-                <FormItem>
-                    <FormLabel>Product Name</FormLabel>
-                    <FormControl>
-                    <Input placeholder="e.g. Ceramic Vase" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                </FormItem>
-                )}
-            />
-            <FormField
-                control={productForm.control}
-                name="price"
-                render={({ field }) => (
-                <FormItem>
-                    <FormLabel>Price (INR)</FormLabel>
-                    <FormControl>
-                    <Input type="number" placeholder="e.g. 2500" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                </FormItem>
-                )}
-            />
-            <FormField
-                control={productForm.control}
-                name="description"
-                render={({ field }) => (
-                <FormItem>
-                    <FormLabel>Description</FormLabel>
-                    <FormControl>
-                    <Textarea placeholder="Describe the product" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                </FormItem>
-                )}
-            />
-            <FormField
-                control={productForm.control}
-                name="imageUrl"
-                render={({ field }) => (
-                <FormItem>
-                    <FormLabel>Image URL</FormLabel>
-                    <FormControl>
-                    <Input placeholder="https://placehold.co/600x600.png" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                </FormItem>
-                )}
-            />
-             <FormField
-                control={productForm.control}
-                name="dataAiHint"
-                render={({ field }) => (
-                <FormItem>
-                    <FormLabel>AI Hint</FormLabel>
-                    <FormControl>
-                    <Input placeholder="e.g. ceramic vase" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                </FormItem>
-                )}
-            />
-             <FormField
-                control={productForm.control}
-                name="buyUrl"
-                render={({ field }) => (
-                <FormItem>
-                    <FormLabel>Buy URL</FormLabel>
-                    <FormControl>
-                    <Input placeholder="https://example.com/product/123" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                </FormItem>
-                )}
-            />
+        <form onSubmit={onProductSubmit} className="space-y-4">
+            <div>
+                <Label htmlFor="name">Product Name</Label>
+                <Input id="name" placeholder="e.g. Ceramic Vase" value={productName} onChange={(e) => setProductName(e.target.value)} required />
+            </div>
+            <div>
+                <Label htmlFor="price">Price (INR)</Label>
+                <Input id="price" type="number" placeholder="e.g. 2500" value={productPrice} onChange={(e) => setProductPrice(e.target.value)} required />
+            </div>
+            <div>
+                <Label htmlFor="description">Description</Label>
+                <Textarea id="description" placeholder="Describe the product" value={productDescription} onChange={(e) => setProductDescription(e.target.value)} required />
+            </div>
+            <div>
+                <Label htmlFor="imageUrl">Image URL</Label>
+                <Input id="imageUrl" placeholder="https://placehold.co/600x600.png" value={productImageUrl} onChange={(e) => setProductImageUrl(e.target.value)} required />
+            </div>
+            <div>
+                <Label htmlFor="dataAiHint">AI Hint</Label>
+                <Input id="dataAiHint" placeholder="e.g. ceramic vase" value={productDataAiHint} onChange={(e) => setProductDataAiHint(e.target.value)} />
+            </div>
+            <div>
+                <Label htmlFor="buyUrl">Buy URL</Label>
+                <Input id="buyUrl" placeholder="https://example.com/product/123" value={productBuyUrl} onChange={(e) => setProductBuyUrl(e.target.value)} />
+            </div>
             <DialogFooter>
                 <DialogClose asChild>
                 <Button type="button" variant="secondary">Cancel</Button>
@@ -343,7 +288,6 @@ export default function Home() {
                 </Button>
             </DialogFooter>
             </form>
-        </Form>
         </DialogContent>
     </Dialog>
     </>
