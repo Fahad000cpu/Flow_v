@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useState, useRef, useEffect } from "react";
 import Image from "next/image";
-import { ArrowLeft, Send, Paperclip, X, Loader2, Youtube, Film, Trash2, MoreVertical, ShieldOff, Shield, CheckCheck, Mic, Trash } from "lucide-react";
+import { ArrowLeft, Send, Paperclip, X, Loader2, Youtube, Film, MoreVertical, ShieldOff, Shield, CheckCheck, Mic, Trash2 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -73,6 +73,7 @@ export function ChatInterface({ friend }: { friend: Friend }) {
   const [recordingTime, setRecordingTime] = useState(0);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordingTimerRef = useRef<NodeJS.Timeout>();
+  const touchMoveRef = useRef({ x: 0, y: 0 });
 
   const { toast } = useToast();
 
@@ -344,8 +345,10 @@ export function ChatInterface({ friend }: { friend: Friend }) {
 
       mediaRecorderRef.current.onstop = () => {
         const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
-        handleSendMessage({ audioBlob });
-        stream.getTracks().forEach(track => track.stop()); // Stop the microphone
+        if (audioBlob.size > 100) { // Check if there's actual data
+            handleSendMessage({ audioBlob });
+        }
+        stream.getTracks().forEach(track => track.stop());
       };
 
       mediaRecorderRef.current.start();
@@ -360,12 +363,33 @@ export function ChatInterface({ friend }: { friend: Friend }) {
     }
   };
 
-  const stopRecording = () => {
+  const stopRecording = (cancel = false) => {
     if (mediaRecorderRef.current && isRecording) {
-      mediaRecorderRef.current.stop();
+      if (!cancel) {
+        mediaRecorderRef.current.stop();
+      } else {
+        // To cancel, we stop the tracks which fires the onstop event with an empty blob
+        mediaRecorderRef.current.stream.getTracks().forEach(track => track.stop());
+      }
       setIsRecording(false);
       if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
     }
+  };
+  
+  const handleTouchMove = (e: React.TouchEvent) => {
+      touchMoveRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLButtonElement>) => {
+      const startX = (e.target as HTMLElement).getBoundingClientRect().left;
+      const endX = touchMoveRef.current.x;
+
+      if (startX - endX > 50) { // Swiped left by 50px
+          stopRecording(true); // Cancel
+          toast({ title: "Recording Canceled" });
+      } else {
+          stopRecording(false); // Send
+      }
   };
 
   const formatTime = (seconds: number) => {
@@ -493,9 +517,12 @@ export function ChatInterface({ friend }: { friend: Friend }) {
           )}
           <div className="flex items-center gap-2 p-2">
              {isRecording ? (
-                <div className="flex-1 flex items-center gap-2 bg-muted p-2 rounded-lg">
-                    <div className="bg-red-500 h-2.5 w-2.5 rounded-full animate-pulse"></div>
-                    <p className="font-mono text-sm">{formatTime(recordingTime)}</p>
+                <div className="flex-1 flex items-center justify-between bg-muted p-2 rounded-lg">
+                    <div className="flex items-center gap-2">
+                        <div className="bg-red-500 h-2.5 w-2.5 rounded-full animate-pulse"></div>
+                        <p className="font-mono text-sm">{formatTime(recordingTime)}</p>
+                    </div>
+                    <p className='text-sm text-muted-foreground animate-pulse'>&larr; Slide to cancel</p>
                 </div>
             ) : (
             <>
@@ -530,16 +557,17 @@ export function ChatInterface({ friend }: { friend: Friend }) {
             </>
             )}
             <Button
-              size="icon"
-              onMouseDown={startRecording}
-              onMouseUp={stopRecording}
-              onTouchStart={startRecording}
-              onTouchEnd={stopRecording}
-              variant={isRecording ? "destructive" : "ghost"}
-              disabled={isBlockedByYou}
+                size="icon"
+                onMouseDown={startRecording}
+                onMouseUp={() => stopRecording(false)}
+                onTouchStart={startRecording}
+                onTouchMove={handleTouchMove}
+                onTouchEnd={handleTouchEnd}
+                variant={isRecording ? "destructive" : "ghost"}
+                disabled={isBlockedByYou || isSending}
             >
-              <Mic />
-              <span className="sr-only">Record voice message</span>
+                <Mic />
+                <span className="sr-only">Record voice message</span>
             </Button>
           </div>
         </footer>
