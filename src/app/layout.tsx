@@ -1,42 +1,24 @@
-// src/app/layout.tsx
-import type { Metadata } from "next";
-import { Inter } from "next/font/google";
-import "./globals.css";
-import { cn } from "@/lib/utils";
-import { ClientLayout } from "@/components/client-layout";
+// /src/app/layout.js
+import '../globals.css';
+import { useEffect } from 'react';
+import { requestFirebaseNotificationPermission, onMessageListener } from '../../firebase';
 
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-sans",
-});
+export default function RootLayout({ children }) {
 
-export const metadata: Metadata = {
-  title: "AI Flow",
-  description: "Discover, share, and purchase products curated by your network.",
-  manifest: "/manifest.json",
-  icons: [{ rel: "icon", url: "/icon-192x192.png" }],
-};
+  useEffect(() => {
+    requestFirebaseNotificationPermission();
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+    onMessageListener()
+      .then(payload => {
+        console.log('Foreground message: ', payload);
+        alert(payload.notification?.title + "\n" + payload.notification?.body);
+      })
+      .catch(err => console.log('onMessage error: ', err));
+  }, []);
+
   return (
-    <html lang="en" suppressHydrationWarning>
-      <head>
-        <meta name="theme-color" media="(prefers-color-scheme: light)" content="hsl(0 0% 100%)" />
-        <meta name="theme-color" media="(prefers-color-scheme: dark)" content="hsl(222.2 84% 4.9%)" />
-        <link rel="manifest" href="/manifest.json" />
-      </head>
-      <body
-        className={cn(
-          "min-h-screen bg-background font-sans antialiased",
-          inter.variable
-        )}
-      >
-        <ClientLayout>{children}</ClientLayout>
-      </body>
+    <html lang="en">
+      <body>{children}</body>
     </html>
   );
 }
